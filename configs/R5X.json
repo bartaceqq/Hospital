@@ -1,0 +1,16 @@
+{
+  "start_date": "2027-01-04",
+  "days": 7,
+  "day_staff": 2,
+  "night_staff": 2,
+  "max_shifts_per_day": 1,
+  "doctors": [
+    {"id": 1, "name": "Adam", "unavailable_days": ["2027-01-08"]},
+    {"id": 2, "name": "Barbora", "unavailable_days": ["2027-01-08"]},
+    {"id": 3, "name": "Cyril", "unavailable_days": ["2027-01-08"]},
+    {"id": 4, "name": "David", "unavailable_days": ["2027-01-08"]},
+    {"id": 5, "name": "Eva"},
+    {"id": 6, "name": "Filip"}
+  ],
+  "run": {"processes": 2, "mode": "ALL", "save": 10}
+}

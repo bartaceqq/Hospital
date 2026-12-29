@@ -1,0 +1,15 @@
+{
+  "start_date": "2027-01-04",
+  "days": 7,
+  "day_staff": 1,
+  "night_staff": 1,
+  "defaults": {"max_shifts_per_day": 1, "no_day_after_night": true},
+  "doctors": [
+    {"id": 1, "name": "Adam", "unavailable": [{"weekdays": [1, 3]}]},
+    {"id": 2, "name": "Barbora", "unavailable": [{"weekdays": [6, 7]}]},
+    {"id": 3, "name": "Cyril", "unavailable": [{"shift": "day"}]},
+    {"id": 4, "name": "David", "min_shifts_per_week": 2},
+    {"id": 5, "name": "Eva", "max_shifts_per_week": 3}
+  ],
+  "run": {"processes": 4, "mode": "ALL", "save": 5}
+}

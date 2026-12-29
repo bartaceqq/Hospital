@@ -1,0 +1,14 @@
+{
+  "start_date": "2027-01-04",
+  "days": 2,
+  "day_staff": 1,
+  "night_staff": 1,
+  "defaults": {"max_shifts_per_day": 1},
+  "doctors": [
+    {"id": 1, "name": "Adam", "surname": "Novák", "preferred_shift": "day"},
+    {"id": 2, "name": "Eva", "surname": "Malá", "unavailable_shifts": [0]},
+    {"id": 3, "name": "Karel", "surname": "Černý", "preferred_shift": "night"},
+    {"id": 4, "name": "Jana", "surname": "Nová"}
+  ],
+  "run": {"processes": 2, "mode": "LIMIT 10", "save": 10}
+}

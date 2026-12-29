@@ -4,12 +4,17 @@ from doctor import Doctor
 
 
 class Scheduler:
-    def __init__(self, hospital):
+    def __init__(self, hospital, checkpoint=None):
         self.hospital = hospital
         self.schedule = []
         self.history = {}
+        self.checked = 0
+        self.checkpoint = checkpoint
 
     def count_shifts(self, shift_ids, shift_type=None, start_shift_id=0):
+        if shift_type is None and start_shift_id <= 0:
+            return len(shift_ids)
+
         count = 0
 
         for shift_id in shift_ids:
@@ -37,12 +42,12 @@ class Scheduler:
             if len(shift_ids) >= doctor.max_shifts:
                 return True
 
-        if doctor.max_shifts_per_day is not None:
-            day_number = shift.id // 2
-            first_shift_today = day_number * 2
-            shifts_today = self.count_shifts(shift_ids, start_shift_id=first_shift_today)
+        if doctor.max_shifts_per_day == 0:
+            return True
 
-            if shifts_today >= doctor.max_shifts_per_day:
+        if doctor.max_shifts_per_day == 1 and shift.shift_type == "night":
+            day_shift_id = shift.id - 1
+            if day_shift_id in shift_ids:
                 return True
 
         if doctor.max_shifts_per_week is not None:
@@ -124,6 +129,9 @@ class Scheduler:
         other_doctors = []
 
         for doctor in self.hospital.doctors.values():
+            if self.checkpoint and len(self.hospital.doctors) > 256:
+                self.checkpoint()
+
             if not self.can_work(doctor, shift):
                 continue
 
@@ -135,7 +143,11 @@ class Scheduler:
         available_doctors = preferred_doctors + other_doctors
 
         for team in combinations(available_doctors, shift.required_doctors):
-            if not shift.has_enough_specialists(team):
+            self.checked += 1
+            if self.checkpoint and self.checked % 256 == 0:
+                self.checkpoint()
+
+            if shift.required_qualifications and not shift.has_enough_specialists(team):
                 continue
 
             if not shift.can_work_together(team):
@@ -218,13 +230,13 @@ class Scheduler:
 
         return True
 
-    def search(self):
+    def search(self, depth=None):
         if not self.schedule and not self.hospital.has_enough_doctors():
             return
 
         next_shift_id = len(self.schedule)
 
-        if next_shift_id == len(self.hospital.shifts):
+        if next_shift_id == len(self.hospital.shifts) or next_shift_id == depth:
             yield self.schedule.copy()
             return
 
@@ -235,7 +247,7 @@ class Scheduler:
 
             try:
                 if self.meets_minimums(shift):
-                    yield from self.search()
+                    yield from self.search(depth)
             finally:
                 self.remove_last_team()
 

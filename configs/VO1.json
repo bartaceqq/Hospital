@@ -1,0 +1,12 @@
+{
+  "start_date": "2027-01-04",
+  "days": 2,
+  "day_staff": 1,
+  "night_staff": 1,
+  "max_shifts_per_day": 1,
+  "doctors": [
+    {"id": 1, "name": "Adam"},
+    {"id": 2, "name": "Barbora"}
+  ],
+  "run": {"processes": 2, "mode": "ALL", "save": 10}
+}

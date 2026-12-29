@@ -3,100 +3,178 @@ from datetime import date, timedelta
 
 from doctor import Doctor
 from shift import Shift
+from rules import CALENDAR_KEYS, FLAGS, LIMITS, check_keys, check_limits
+from rules import check_number, check_run, check_text, matching_shifts, read_date, read_list
 
 
 class Hospital:
     def __init__(self, start_date=None, days=0):
         self.start_date = start_date
         self.days = days
-
         self.doctors = {}
         self.shifts = []
+        self.config = {}
 
     def add_doctor(self, doctor):
-        if doctor.id in self.doctors:
-            raise ValueError(f"Lékař s ID {doctor.id} už existuje.")
+        for existing_id in self.doctors:
+            if str(existing_id) == str(doctor.id).strip():
+                raise ValueError(f"Lékař s ID {doctor.id} už existuje.")
 
         self.doctors[doctor.id] = doctor
 
     def create_shifts(self, day_staff, night_staff):
         self.shifts.clear()
 
-        for i in range(self.days):
-            current_date = self.start_date + timedelta(days=i)
+        for day_number in range(self.days):
+            current_date = self.start_date + timedelta(days=day_number)
+            day_shift_id = day_number * 2
+            night_shift_id = day_shift_id + 1
 
-            day_shift = Shift(i * 2, current_date, "day", day_staff)
-            night_shift = Shift(i * 2 + 1, current_date, "night", night_staff)
+            day_shift = Shift(day_shift_id, current_date, "day", day_staff)
+            night_shift = Shift(night_shift_id, current_date, "night", night_staff)
 
             self.shifts.append(day_shift)
             self.shifts.append(night_shift)
 
     def load_config(self, file_path):
-        with open(file_path, "r", encoding="utf-8") as file:
-            data = json.load(file)
+        with open(file_path, "r", encoding="utf-8-sig") as file:
+            config = json.load(file)
 
-        self.check_config(data)
+        self.check_config(config)
 
-        start_date = date.fromisoformat(data["start_date"])
-        new_hospital = Hospital(start_date, data["days"])
-        new_hospital.create_shifts(data["day_staff"], data["night_staff"])
+        start_date = read_date(config["start_date"])
+        new_hospital = Hospital(start_date, config["days"])
+        new_hospital.create_shifts(config["day_staff"], config["night_staff"])
+        new_hospital.config = config
 
-        daily_limit = data.get("max_shifts_per_day")
-        for person in data["doctors"]:
-            new_hospital.load_doctor(person, daily_limit)
+        defaults = config.get("defaults", {})
+        for person in config["doctors"]:
+            new_hospital.load_doctor(person, config.get("max_shifts_per_day"), defaults)
 
+        new_hospital.apply_rules()
 
         self.start_date = new_hospital.start_date
         self.days = new_hospital.days
         self.shifts = new_hospital.shifts
         self.doctors = new_hospital.doctors
+        self.config = config
 
     def check_config(self, data):
-        if not isinstance(data, dict):
-            raise ValueError("Konfigurace musí být objekt JSON.")
+        required = ["start_date", "days", "day_staff", "night_staff", "doctors"]
+        optional = ["max_shifts_per_day", "defaults", "shift_rules", "run"]
+        check_keys(data, required + optional)
 
-        required_keys = ["start_date", "days", "day_staff", "night_staff", "doctors"]
-        for key in required_keys:
+        for key in required:
             if key not in data:
                 raise ValueError(f"V konfiguraci chybí {key}.")
 
-        for key in ["days", "day_staff", "night_staff"]:
-            if type(data[key]) is not int or data[key] < 0:
-                raise ValueError(f"{key} musí být nezáporné celé číslo.")
+        check_number(data["days"], "days", 1)
+        check_number(data["day_staff"], "day_staff")
+        check_number(data["night_staff"], "night_staff")
+        check_limits(data)
+        read_list(data, "doctors")
 
-        if data["days"] == 0:
-            raise ValueError("Plán musí mít alespoň jeden den.")
+        start = read_date(data["start_date"])
+        if data["days"] - 1 > (date.max - start).days:
+            raise ValueError("Plánované období přesahuje konec kalendáře.")
 
-        if not isinstance(data["doctors"], list):
-            raise ValueError("doctors musí být seznam lékařů.")
+        defaults = data.get("defaults", {})
+        check_keys(defaults, LIMITS + FLAGS)
+        check_limits(defaults)
+        check_run(data.get("run", {}))
 
-    def load_doctor(self, person, daily_limit):
-        if not isinstance(person, dict):
-            raise ValueError("Každý lékař musí být objekt JSON.")
+    def load_doctor(self, person, daily_limit=None, defaults=None):
+        keys = ["id", "name", "surname", "qualifications", "preferred_shift",
+                "unavailable_days", "unavailable_shifts", "unavailable", "required_partners"]
+        check_keys(person, keys + LIMITS + FLAGS)
 
         if "id" not in person or "name" not in person:
             raise ValueError("Každý lékař musí mít id a name.")
 
+        if type(person["id"]) is not int:
+            check_text(person["id"], "ID lékaře")
+            if person["id"] != person["id"].strip():
+                raise ValueError("ID nesmí začínat ani končit mezerou.")
+
+        check_text(person["name"], "Jméno")
         surname = person.get("surname", "")
+        if not isinstance(surname, str):
+            raise ValueError("Příjmení musí být text.")
+
         doctor = Doctor(person["id"], person["name"], surname)
-        doctor.qualifications = person.get("qualifications", [])
+        doctor.qualifications = read_list(person, "qualifications")
+        doctor.required_partners = read_list(person, "required_partners")
+        doctor.preferred_shift = person.get("preferred_shift")
 
-        limit = person.get("max_shifts_per_day", daily_limit)
-        if limit is not None:
-            if type(limit) is not int or limit < 0:
-                raise ValueError("Denní limit musí být nezáporné celé číslo.")
-            doctor.max_shifts_per_day = limit
+        for qualification in doctor.qualifications:
+            check_text(qualification, "Kvalifikace")
 
-        for day in person.get("unavailable_days", []):
-            doctor.unavailable_days.append(date.fromisoformat(day))
+        if doctor.preferred_shift not in (None, "day", "night"):
+            raise ValueError("Preference musí být day nebo night.")
 
-        for index in person.get("unavailable_shifts", []):
-            if type(index) is not int or index < 0 or index >= len(self.shifts):
-                raise ValueError(f"Neplatné číslo směny {index}.")
+        settings = {"max_shifts_per_day": daily_limit}
+        if defaults:
+            settings.update(defaults)
+        settings.update(person)
+        check_limits(settings)
 
-            doctor.unavailable_shifts.append(self.shifts[index])
+        for name in LIMITS + FLAGS:
+            if name in settings:
+                setattr(doctor, name, settings[name])
+
+        for date_text in read_list(person, "unavailable_days"):
+            doctor.unavailable_days.append(read_date(date_text))
+
+        for shift_id in read_list(person, "unavailable_shifts"):
+            if type(shift_id) is not int or shift_id < 0 or shift_id >= len(self.shifts):
+                raise ValueError(f"Neplatné číslo směny {shift_id}.")
+            doctor.unavailable_shifts.append(self.shifts[shift_id])
+
+        for rule in read_list(person, "unavailable"):
+            check_keys(rule, CALENDAR_KEYS)
+            for shift in matching_shifts(self.shifts, rule):
+                doctor.unavailable_shifts.append(shift)
 
         self.add_doctor(doctor)
+
+    def check_doctor_id(self, doctor_id):
+        if type(doctor_id) not in (int, str) or doctor_id not in self.doctors:
+            raise ValueError(f"Neznámé ID lékaře {doctor_id}.")
+
+    def apply_rules(self):
+        for doctor in self.doctors.values():
+            for partner_id in doctor.required_partners:
+                self.check_doctor_id(partner_id)
+                if doctor.id == partner_id:
+                    raise ValueError("Lékař nemůže být sám sobě partnerem.")
+
+        for rule in read_list(self.config, "shift_rules"):
+            check_keys(rule, CALENDAR_KEYS + ["staff", "qualifications", "forbidden_pairs"])
+
+            if "staff" in rule:
+                check_number(rule["staff"], "staff")
+
+            qualifications = rule.get("qualifications", {})
+            if not isinstance(qualifications, dict):
+                raise ValueError("Požadavky na kvalifikace musí být slovník.")
+
+            for name, count in qualifications.items():
+                check_text(name, "Kvalifikace")
+                check_number(count, name)
+
+            pairs = read_list(rule, "forbidden_pairs")
+            for pair in pairs:
+                if not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]:
+                    raise ValueError("Zakázaná dvojice musí obsahovat dvě různá ID.")
+                self.check_doctor_id(pair[0])
+                self.check_doctor_id(pair[1])
+
+            for shift in matching_shifts(self.shifts, rule):
+                if "staff" in rule:
+                    shift.required_doctors = rule["staff"]
+                if "qualifications" in rule:
+                    shift.required_qualifications = qualifications.copy()
+                shift.forbidden_pairs.extend(pairs)
 
     def available_doctors(self, shift):
         available = []
@@ -111,27 +189,27 @@ class Hospital:
         return available
 
     def has_enough_doctors(self):
-        for i in range(self.days):
-            day = self.shifts[i * 2]
-            night = self.shifts[i * 2 + 1]
+        for day_number in range(self.days):
+            day_shift = self.shifts[day_number * 2]
+            night_shift = self.shifts[day_number * 2 + 1]
 
-            day_doctors = self.available_doctors(day)
-            night_doctors = self.available_doctors(night)
+            day_doctors = self.available_doctors(day_shift)
+            night_doctors = self.available_doctors(night_shift)
 
-            if len(day_doctors) < day.required_doctors:
+            if len(day_doctors) < day_shift.required_doctors:
                 return False
 
-            if len(night_doctors) < night.required_doctors:
+            if len(night_doctors) < night_shift.required_doctors:
                 return False
 
-
-            total = len(day_doctors) + len(night_doctors)
+            required_slots = day_shift.required_doctors + night_shift.required_doctors
+            available_slots = len(day_doctors) + len(night_doctors)
 
             for doctor in day_doctors:
                 if doctor in night_doctors and doctor.max_shifts_per_day == 1:
-                    total -= 1
+                    available_slots -= 1
 
-            if total < day.required_doctors + night.required_doctors:
+            if available_slots < required_slots:
                 return False
 
         return True
