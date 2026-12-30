@@ -14,7 +14,7 @@
     {"id": 4, "name": "David", "required_partners": [1, 7]},
     {"id": 5, "name": "Eva", "unavailable": [{"weekdays": [2, 4]}]},
     {"id": 6, "name": "Filip", "unavailable": [{"weekdays": [6, 7]}]},
-    {"id": 7, "name": "Gabriela", "qualifications": ["chirurgie", "intenzivní medicína"], "no_consecutive_nights": true},
+    {"id": 7, "name": "Gabriela", "qualifications": ["chirurgie", "intenzivní medicína"], "no_repeating_nights": true},
     {"id": 8, "name": "Hana", "qualifications": ["anesteziologie"], "unavailable": [{"shift": "night"}]}
   ],
   "run": {"processes": 2, "mode": "LIMIT 10", "save": 10}

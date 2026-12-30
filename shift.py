@@ -7,7 +7,6 @@ class Shift:
         self.date = date
         self.shift_type = shift_type
         self.duration_hours = 12
-
         self.required_doctors = required_doctors
         self.required_qualifications: dict[str, int] = {}
         self.forbidden_pairs = []
@@ -16,19 +15,15 @@ class Shift:
         for qualification in self.required_qualifications:
             required_count = self.required_qualifications[qualification]
             specialist_count = 0
-
             for doctor in team:
-                if doctor.has_qualification(qualification):
+                if qualification in doctor.qualifications:
                     specialist_count += 1
-
             if specialist_count < required_count:
                 return False
-
         return True
 
     def can_work_together(self, team: list[Doctor]):
         team_ids = []
-
         for doctor in team:
             team_ids.append(doctor.id)
 
@@ -39,5 +34,4 @@ class Shift:
         for doctor in team:
             if not doctor.has_required_partner(team_ids):
                 return False
-
         return True

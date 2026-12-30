@@ -4,7 +4,7 @@
 
 ## Spuštění
 
-Stačí Python 3.9 nebo novější se standardní knihovnou. Otevři terminál ve složce s main.py. Na Windows můžeš také spustit start.bat dvojklikem.
+Doporučená verze je Python 3.12. Stačí standardní knihovna. Otevři terminál ve složce s main.py. Na Windows můžeš také spustit start.bat dvojklikem.
 
 | Systém | Příkaz |
 |---|---|
@@ -20,25 +20,39 @@ STATUS
 RESULT 1
 ```
 
-Pokud ještě probíhá start procesů, zadej STATUS znovu. Po dokončení uvidíš čtyři rozpisy. Další lze zobrazit pomocí RESULT 2, RESULT 3 a RESULT 4. Pro ukázku náhradníků použij stejný postup s configs/template.json a pak NAHRADNIK.
+Pokud ještě probíhá start procesů, zadej STATUS znovu. Po dokončení uvidíš čtyři rozpisy. Další lze zobrazit pomocí RESULT 2, RESULT 3 a RESULT 4.
 
 ## Ovládání
 
 | Příkaz | Co udělá |
 |---|---|
 | LOAD cesta | Ověří celý JSON. Po úspěchu ukončí starý výpočet a načte novou nemocnici. Cestu s mezerami piš bez uvozovek. |
-| SHOW | Ukáže aktuální konfiguraci včetně změn ze SET. |
+| SHOW | Ukáže aktuální konfiguraci včetně změn z příkazů SET a STAZISTA. |
 | SET | Zeptá se na počet procesů, režim a počet uložených rozpisů. Před změnou použij STOP. Nemění vstupní soubor. |
 | START | Spustí nový výpočet. |
 | STATUS | Ohlásí čas, aktuální režim, počty, PID a činnost pracovníků. Během výpočtu jde o poslední průběžná hlášení. |
 | PAUSE, RESUME | Pozastaví hledání při nejbližší kontrole a pokračuje ze stejného místa. |
 | STOP, RESTART | Ukončí aktuální běh, případně ho rovnou spustí od začátku. |
 | RESULT číslo | Ukáže uložený rozpis. Číslování začíná jedničkou, samotný RESULT ukáže první. |
-| NAHRADNIK nebo NÁHRADNÍK | Zvol číslo rozpisu, datum ve tvaru 2027-01-04, D nebo N a ID původního lékaře. Zobrazí se přípustné přímé náhrady. |
-| POTRESTAT | Zvol ID a napiš, co lékař provedl. Program vylosuje žertovný trest. Jde pouze o textovou simulaci bez odesílání zpráv, změn platu nebo rozpisu. |
+| STAZISTA nebo STÁŽISTA | Vyber ID školitele a zadej jméno stážisty. Enter bez jména přiřazení zruší. |
 | HELP, EXIT | Vypíše menu nebo ukončí program včetně pracovníků. |
 
 Pro změnu pravidel uprav soubor, ulož ho a použij znovu LOAD a START. Příkazy nerozlišují malá a velká písmena. Hodnoty JSON jako day jsou citlivé na velikost písmen.
+
+### Stážista u školitele
+
+Po vyzkoušení VO1 zadej postupně tyto řádky.
+
+```text
+STAZISTA
+1
+Petr Novák
+RESULT 1
+```
+
+Petr se zobrazí pod Adamem na všech jeho denních i nočních službách. Stážista doprovází školitele. Nemá vlastní směny ani kvalifikace a neobsadí místo lékaře. Stejným příkazem můžeš změnit jméno nebo ho prázdným vstupem odebrat.
+
+Přiřazení platí pro všechny výpisy RESULT v načtené nemocnici, i pro hotové rozpisy. Není potřeba opakovat výpočet. SHOW zobrazí změnu v paměti. Původní JSON ani soubory dokončeného výpočtu se nepřepisují. Pro zachování přiřazení po LOAD nebo novém spuštění doplň k lékaři v JSONu `"intern": "Petr Novák"` jako v [šabloně](configs/template.json).
 
 ## Vlastní nemocnice
 
@@ -72,6 +86,7 @@ Povinné id je unikátní celé číslo nebo text. ID 1 a "1" nelze v terminálu
 
 | Pole | Co do něj napsat |
 |---|---|
+| intern | Volitelné jméno jednoho stážisty, třeba `"Petr Novák"`. Bez stážisty pole vynech nebo použij `null`. |
 | qualifications | Seznam názvů kvalifikací. Každý lékař se pro jednu kvalifikaci počítá nejvýše jednou. |
 | required_partners | Seznam ID. Je-li neprázdný, musí s lékařem sloužit aspoň jeden z uvedených partnerů. Podmínka je jednosměrná. |
 | preferred_shift | day nebo night. Ovlivňuje pořadí při hledání, může vyjít i opačná směna. |
@@ -91,10 +106,10 @@ Povinné id je unikátní celé číslo nebo text. ID 1 a "1" nelze v terminálu
 | min_day_shifts_per_week | Týdenní minimum denních služeb. |
 | min_day_shifts, max_day_shifts | Celkový počet denních služeb zdola a shora. |
 | min_night_shifts, max_night_shifts | Totéž pro noční služby. |
-| max_consecutive_days | Maximální řada pracovních dní. Dvě služby ve stejný den jsou jeden pracovní den. |
+| max_repeating_days | Maximální řada pracovních dní. Dvě služby ve stejný den jsou jeden pracovní den. |
 | min_rest_hours | Minimální počet hodin mezi koncem služby a začátkem další. Lze zadat i 13. |
 | no_day_after_night | Zákaz denní směny ihned po noční. |
-| no_consecutive_nights | Zákaz nočních ve dvou sousedních dnech. |
+| no_repeating_nights | Zákaz nočních ve dvou sousedních dnech. |
 
 Týden trvá od pondělí do neděle. I první a poslední neúplný týden musí splnit celý týdenní limit za dny v plánu. Noční směna patří ke dni svého začátku. Historie mimo plán se nepředpokládá.
 
@@ -144,9 +159,9 @@ Například `"run": {"processes": 4, "mode": "LIMIT 10", "save": 5}`. Výchozí 
 
 save může být 0 pro pouhé počítání, počet uložených ukázek nebo text "ALL" pro zápis všech rozpisů. Pozor na volné místo na disku. U velkých úloh používej 0 nebo malou ukázku.
 
-Každé spuštění aplikace má vlastní složku v runs s průběžným hospital.log. Každý výpočet dostane vlastní podsložku, kopii config.json a soubor rozpisy.jsonl. Jeden řádek obsahuje jeden rozpis. Například [[1],[2],[2],[1]] představuje postupně pondělí den, pondělí noc, úterý den a úterý noc. ID odpovídají kopii konfigurace. Starší výstupy zůstávají na disku. RESULT a NAHRADNIK pracují s aktuálním během.
+Každé spuštění aplikace má vlastní složku v runs s průběžným hospital.log. Každý výpočet dostane vlastní podsložku, kopii config.json a soubor rozpisy.jsonl. Jeden řádek obsahuje jeden rozpis. Například [[1],[2],[2],[1]] představuje postupně pondělí den, pondělí noc, úterý den a úterý noc. ID odpovídají kopii konfigurace. Starší výstupy zůstávají na disku. RESULT zobrazuje uložené rozpisy z aktuálního běhu.
 
-## Scénáře
+## Ukázkové scénáře
 
 | Soubor | Očekávaný výsledek |
 |---|---|
@@ -154,8 +169,25 @@ Každé spuštění aplikace má vlastní složku v runs s průběžným hospita
 | [VT2](configs/VT2.json) | 4 066 278 rozpisů na 4. až 10. ledna |
 | [VU3](configs/VU3.json) | 10 různých rozpisů s chirurgem na každé směně |
 | [O4V](configs/O4V.json) | 1 rozpis na 4. až 31. ledna 2027. Poslední pondělí je 25. ledna. |
-| [R5X](configs/R5X.json) | Žádný rozpis. V pátek jsou tři lidé na konferenci a jeden na dovolené. Zbývají dvě služby lékařů na čtyři místa. |
+| [R5X](configs/R5X.json) | Žádný rozpis. V pátek jsou tři lidé na konferenci a jeden na dovolené. Zbývají dva lékaři na čtyři místa. |
+
+Pro kontrolu výsledků u VO1 stačí spočítat možnosti ručně. V pondělí může denní směnu vzít Adam nebo Barbora. Druhý lékař musí vzít noční. V úterý jsou opět dvě možnosti, takže za oba dny vyjdou 2 × 2 = 4 rozpisy.
+
+### Měření výkonu
+
+Pro srovnání načti `LOAD configs/VT2.json`. Příkazem `SET` zvol počet procesů, režim `ALL` a ukládání `0`. Spusť `START` a po dokončení zkontroluj čas a počet výsledků pomocí `STATUS`. Pro další měření změň jen počet procesů.
+
+Měření na Linuxu s Pythonem 3.14.10 a metodou `spawn` zahrnuje čas od spuštění výpočtu po úklid procesů. Každý řádek je jedno měření, časy na jiném počítači se budou lišit.
+
+| Pracovníci | Čas | Počet rozpisů |
+|---:|---:|---:|
+| 1 | 21,329 s | 4 066 278 |
+| 2 | 11,668 s | 4 066 278 |
+| 4 | 8,286 s | 4 066 278 |
+| 8 | 7,405 s | 4 066 278 |
+
+Osm procesů zrychlilo výpočet přibližně 2,9krát. Každé PID mělo nenulový počet prověřených týmů. Práce se lišila podle přidělených větví. Při osmi procesech připadlo na jednotlivé pracovníky 434 979 až 595 338 výsledků. Spouštěč start.bat a všech pět scénářů prošly také s Windows verzí Pythonu 3.12.10 přes Wine na Linuxu. Na samotných Windows zatím zkouška neproběhla.
 
 ## Omezení
 
-Počet možností roste velmi rychle. U dlouhých plánů používej LIMIT nebo TIMEOUT. LIMIT sám neurychlí důkaz, že žádné řešení neexistuje. Rekurze má jednu úroveň na směnu a u plánů kolem 500 dní se může vyčerpat zásobník Pythonu. Pořadí výsledků se mezi procesy liší. Preference nezaručuje nejlepší rozpis. Uložený rozpis se v souboru hledá postupně od začátku. Náhradník mění jedinou směnu a program nezobrazuje individuální důvody odmítnutí.
+Počet možností roste velmi rychle. U dlouhých plánů používej LIMIT nebo TIMEOUT. LIMIT sám neurychlí důkaz, že žádné řešení neexistuje. Pro každou rozpracovanou směnu si program pamatuje, které týmy ještě může zkusit. Delší plány i více pracovníků tedy vyžadují víc paměti. Pořadí výsledků se mezi procesy liší. Preference nezaručuje nejlepší rozpis. Uložený rozpis se v souboru hledá postupně od začátku.

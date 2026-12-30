@@ -5,7 +5,7 @@
   "night_staff": 1,
   "defaults": {"max_shifts_per_day": 1},
   "doctors": [
-    {"id": 1, "name": "Adam", "surname": "Novák", "preferred_shift": "day"},
+    {"id": 1, "name": "Adam", "surname": "Novák", "preferred_shift": "day", "intern": "Petr Novák"},
     {"id": 2, "name": "Eva", "surname": "Malá", "unavailable_shifts": [0]},
     {"id": 3, "name": "Karel", "surname": "Černý", "preferred_shift": "night"},
     {"id": 4, "name": "Jana", "surname": "Nová"}

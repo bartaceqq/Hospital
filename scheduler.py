@@ -1,8 +1,3 @@
-from itertools import combinations
-
-from doctor import Doctor
-
-
 class Scheduler:
     def __init__(self, hospital, checkpoint=None):
         self.hospital = hospital
@@ -11,326 +6,207 @@ class Scheduler:
         self.checked = 0
         self.checkpoint = checkpoint
 
-    def count_shifts(self, shift_ids, shift_type=None, start_shift_id=0):
-        if shift_type is None and start_shift_id <= 0:
-            return len(shift_ids)
+    def search(self, stop_after=None):
+        first_shift = len(self.schedule)
+        if stop_after is None:
+            stop_after = len(self.hospital.shifts)
 
-        count = 0
+        if first_shift == stop_after:
+            yield self.schedule.copy()
+            return
 
-        for shift_id in shift_ids:
-            if shift_id < start_shift_id:
+        if first_shift == 0 and not self.hospital.has_enough_doctors():
+            return
+
+        choices = {}
+        try:
+            while True:
+                shift_id = len(self.schedule)
+                shift = self.hospital.shifts[shift_id]
+
+                if shift_id not in choices:
+                    choices[shift_id] = self.find_teams(shift)
+
+                team = next(choices[shift_id], None)
+                if team is None:
+                    del choices[shift_id]
+                    if shift_id == first_shift:
+                        return
+                    self.remove_last_team()
+                    continue
+
+                self.add_team(team)
+                if not self.meets_minimums(shift):
+                    self.remove_last_team()
+                elif len(self.schedule) == stop_after:
+                    yield self.schedule.copy()
+                    self.remove_last_team()
+        finally:
+            while len(self.schedule) > first_shift:
+                self.remove_last_team()
+
+    def add_team(self, team):
+        shift_id = len(self.schedule)
+        self.schedule.append(team)
+        for doctor in team:
+            if doctor.id not in self.history:
+                self.history[doctor.id] = []
+            self.history[doctor.id].append(shift_id)
+
+    def remove_last_team(self):
+        team = self.schedule.pop()
+        for doctor in team:
+            self.history[doctor.id].pop()
+            if not self.history[doctor.id]:
+                del self.history[doctor.id]
+
+    def find_teams(self, shift):
+        preferred = []
+        others = []
+        for doctor in self.hospital.doctors.values():
+            if not self.can_work(doctor, shift):
+                continue
+            if doctor.preferred_shift == shift.shift_type:
+                preferred.append(doctor)
+            else:
+                others.append(doctor)
+
+        candidates = preferred + others
+        for team in self.create_teams(candidates, shift.required_doctors):
+            self.checked += 1
+            if self.checkpoint is not None and self.checked % 256 == 0:
+                self.checkpoint()
+            if shift.has_enough_specialists(team) and shift.can_work_together(team):
+                yield team
+
+    def create_teams(self, candidates, required):
+        if required < 0:
+            raise ValueError("Počet lékařů nesmí být záporný.")
+
+        positions = []
+        next_position = 0
+
+        while True:
+            missing = required - len(positions)
+            available = len(candidates) - next_position
+
+            if missing == 0:
+                team = []
+                for position in positions:
+                    team.append(candidates[position])
+                yield tuple(team)
+
+            elif available >= missing:
+                positions.append(next_position)
+                next_position += 1
                 continue
 
-            shift = self.hospital.shifts[shift_id]
+            if not positions:
+                return
 
-            if shift_type is None or shift.shift_type == shift_type:
-                count += 1
-
-        return count
-
-    def count_weekly_shifts(self, shift_ids, shift, shift_type=None):
-        day_number = shift.id // 2
-        days_since_monday = shift.date.weekday()
-        monday = day_number - days_since_monday
-
-        return self.count_shifts(shift_ids, shift_type, start_shift_id=monday * 2)
-
-    def has_reached_shift_limit(self, doctor, shift):
-        shift_ids = self.history.get(doctor.id, [])
-
-        if doctor.max_shifts is not None:
-            if len(shift_ids) >= doctor.max_shifts:
-                return True
-
-        if doctor.max_shifts_per_day == 0:
-            return True
-
-        if doctor.max_shifts_per_day == 1 and shift.shift_type == "night":
-            day_shift_id = shift.id - 1
-            if day_shift_id in shift_ids:
-                return True
-
-        if doctor.max_shifts_per_week is not None:
-            shifts_this_week = self.count_weekly_shifts(shift_ids, shift)
-
-            if shifts_this_week >= doctor.max_shifts_per_week:
-                return True
-
-        if shift.shift_type == "day" and doctor.max_day_shifts is not None:
-            day_shifts = self.count_shifts(shift_ids, "day")
-
-            if day_shifts >= doctor.max_day_shifts:
-                return True
-
-        if shift.shift_type == "night" and doctor.max_night_shifts is not None:
-            night_shifts = self.count_shifts(shift_ids, "night")
-
-            if night_shifts >= doctor.max_night_shifts:
-                return True
-
-        return False
-
-    def count_consecutive_days(self, shift_ids, shift):
-        worked_days = set()
-
-        for shift_id in shift_ids:
-            day_number = shift_id // 2
-            worked_days.add(day_number)
-
-        current_day = shift.id // 2
-        previous_day = current_day - 1
-        consecutive_days = 1
-
-        while previous_day in worked_days:
-            consecutive_days += 1
-            previous_day -= 1
-
-        return consecutive_days
+            last_position = positions.pop()
+            next_position = last_position + 1
 
     def can_work(self, doctor, shift):
         if not doctor.is_available(shift):
             return False
 
-        if self.has_reached_shift_limit(doctor, shift):
+        worked = self.history.get(doctor.id, [])
+        if shift.shift_type == "day":
+            if doctor.no_day_after_night and shift.id - 1 in worked:
+                return False
+            limit = doctor.max_day_shifts
+        else:
+            if doctor.max_shifts_per_day == 1 and shift.id - 1 in worked:
+                return False
+            if doctor.no_repeating_nights and shift.id - 2 in worked:
+                return False
+            limit = doctor.max_night_shifts
+
+        if limit is not None:
+            count = self.count_shifts(worked, shift.shift_type)
+            if count >= limit:
+                return False
+
+        if worked and doctor.min_rest_hours:
+            rest = (shift.id - worked[-1] - 1) * shift.duration_hours
+            if rest < doctor.min_rest_hours:
+                return False
+        return self.within_limits(doctor, shift, worked)
+
+    def within_limits(self, doctor, shift, worked):
+        if doctor.max_shifts is not None and len(worked) >= doctor.max_shifts:
             return False
 
-        shift_ids = self.history.get(doctor.id, [])
-
-        if doctor.no_day_after_night and shift.shift_type == "day":
-            previous_night_id = shift.id - 1
-
-            if previous_night_id in shift_ids:
+        if doctor.max_shifts_per_week is not None:
+            week = self.shifts_this_week(worked, shift)
+            if len(week) >= doctor.max_shifts_per_week:
                 return False
 
-        if doctor.no_consecutive_nights and shift.shift_type == "night":
-            previous_night_id = shift.id - 2
-
-            if previous_night_id in shift_ids:
+        if doctor.max_repeating_days is not None:
+            days = self.count_repeating_days(worked, shift)
+            if days > doctor.max_repeating_days:
                 return False
-
-        if doctor.min_rest_hours is not None and shift_ids:
-            last_shift_id = shift_ids[-1]
-            shifts_between = shift.id - last_shift_id - 1
-            rest_hours = shifts_between * shift.duration_hours
-
-            if rest_hours < doctor.min_rest_hours:
-                return False
-
-        if doctor.max_consecutive_days is not None:
-            consecutive_days = self.count_consecutive_days(shift_ids, shift)
-
-            if consecutive_days > doctor.max_consecutive_days:
-                return False
-
-        return True
-
-    def find_teams(self, shift):
-        preferred_doctors = []
-        other_doctors = []
-
-        for doctor in self.hospital.doctors.values():
-            if self.checkpoint and len(self.hospital.doctors) > 256:
-                self.checkpoint()
-
-            if not self.can_work(doctor, shift):
-                continue
-
-            if doctor.preferred_shift == shift.shift_type:
-                preferred_doctors.append(doctor)
-            else:
-                other_doctors.append(doctor)
-
-        available_doctors = preferred_doctors + other_doctors
-
-        for team in combinations(available_doctors, shift.required_doctors):
-            self.checked += 1
-            if self.checkpoint and self.checked % 256 == 0:
-                self.checkpoint()
-
-            if shift.required_qualifications and not shift.has_enough_specialists(team):
-                continue
-
-            if not shift.can_work_together(team):
-                continue
-
-            yield team
-
-    def add_team(self, team):
-        shift_id = len(self.schedule)
-        self.schedule.append(team)
-
-        for doctor in team:
-            if doctor.id not in self.history:
-                self.history[doctor.id] = []
-
-            self.history[doctor.id].append(shift_id)
-
-    def remove_last_team(self):
-        team = self.schedule.pop()
-
-        for doctor in team:
-            shift_ids = self.history[doctor.id]
-            shift_ids.pop()
-
-            if not shift_ids:
-                del self.history[doctor.id]
-
-    def meets_weekly_minimums(self, doctor, shift):
-        shift_ids = self.history.get(doctor.id, [])
-
-        if doctor.min_shifts_per_week is not None:
-            shifts_this_week = self.count_weekly_shifts(shift_ids, shift)
-
-            if shifts_this_week < doctor.min_shifts_per_week:
-                return False
-
-        if doctor.min_day_shifts_per_week is not None:
-            day_shifts_this_week = self.count_weekly_shifts(shift_ids, shift, "day")
-
-            if day_shifts_this_week < doctor.min_day_shifts_per_week:
-                return False
-
-        return True
-
-    def meets_period_minimums(self, doctor):
-        shift_ids = self.history.get(doctor.id, [])
-
-        if doctor.min_shifts is not None:
-            if len(shift_ids) < doctor.min_shifts:
-                return False
-
-        if doctor.min_day_shifts is not None:
-            day_shifts = self.count_shifts(shift_ids, "day")
-
-            if day_shifts < doctor.min_day_shifts:
-                return False
-
-        if doctor.min_night_shifts is not None:
-            night_shifts = self.count_shifts(shift_ids, "night")
-
-            if night_shifts < doctor.min_night_shifts:
-                return False
-
         return True
 
     def meets_minimums(self, shift):
-        is_sunday = shift.date.weekday() == 6
-        end_of_week = is_sunday and shift.shift_type == "night"
-        end_of_schedule = shift.id == len(self.hospital.shifts) - 1
-
-        if not end_of_week and not end_of_schedule:
+        last_shift = shift.id == len(self.hospital.shifts) - 1
+        sunday_night = shift.date.weekday() == 6 and shift.shift_type == "night"
+        if not last_shift and not sunday_night:
             return True
 
         for doctor in self.hospital.doctors.values():
-            if not self.meets_weekly_minimums(doctor, shift):
-                return False
+            worked = self.history.get(doctor.id, [])
+            if doctor.min_shifts_per_week or doctor.min_day_shifts_per_week:
+                week = self.shifts_this_week(worked, shift)
+                if not self.enough_shifts(week, doctor.min_shifts_per_week,
+                                          doctor.min_day_shifts_per_week):
+                    return False
 
-            if end_of_schedule and not self.meets_period_minimums(doctor):
-                return False
-
+            if last_shift:
+                if not self.enough_shifts(worked, doctor.min_shifts,
+                                          doctor.min_day_shifts, doctor.min_night_shifts):
+                    return False
         return True
 
-    def search(self, depth=None):
-        if not self.schedule and not self.hospital.has_enough_doctors():
-            return
-
-        next_shift_id = len(self.schedule)
-
-        if next_shift_id == len(self.hospital.shifts) or next_shift_id == depth:
-            yield self.schedule.copy()
-            return
-
-        shift = self.hospital.shifts[next_shift_id]
-
-        for team in self.find_teams(shift):
-            self.add_team(team)
-
-            try:
-                if self.meets_minimums(shift):
-                    yield from self.search(depth)
-            finally:
-                self.remove_last_team()
-
-    def is_valid(self, schedule):
-        if not isinstance(schedule, (list, tuple)):
+    def enough_shifts(self, worked, minimum, min_day_shifts, min_night_shifts=None):
+        if minimum and len(worked) < minimum:
             return False
-
-        if len(schedule) != len(self.hospital.shifts):
-            return False
-
-        checker = Scheduler(self.hospital)
-
-        for shift in self.hospital.shifts:
-            team = schedule[shift.id]
-
-            if not isinstance(team, (list, tuple)):
+        if min_day_shifts or min_night_shifts:
+            days = self.count_shifts(worked, "day")
+            nights = len(worked) - days
+            if min_day_shifts and days < min_day_shifts:
                 return False
-
-            if len(team) != shift.required_doctors:
+            if min_night_shifts and nights < min_night_shifts:
                 return False
-
-            checked_team = []
-
-            for member in team:
-                if not isinstance(member, Doctor):
-                    return False
-
-                doctor = self.hospital.doctors.get(member.id)
-
-                if doctor is None or doctor in checked_team:
-                    return False
-
-                if not checker.can_work(doctor, shift):
-                    return False
-
-                checked_team.append(doctor)
-
-            if not shift.has_enough_specialists(checked_team):
-                return False
-
-            if not shift.can_work_together(checked_team):
-                return False
-
-            checker.add_team(checked_team)
-
-            if not checker.meets_minimums(shift):
-                return False
-
         return True
 
-    def find_replacements(self, schedule, shift_id, doctor_id):
-        if not isinstance(schedule, (list, tuple)) or len(schedule) != len(self.hospital.shifts):
-            raise ValueError("Rozpis musí obsahovat všechny směny.")
+    def shifts_this_week(self, worked, shift):
+        today = shift.id // 2
+        monday = today - shift.date.weekday()
+        if monday <= 0:
+            return worked
+        week = []
+        for shift_id in worked:
+            day = shift_id // 2
+            if day >= monday:
+                week.append(shift_id)
+        return week
 
-        if type(shift_id) is not int or shift_id < 0 or shift_id >= len(schedule):
-            raise ValueError("Neplatné číslo směny.")
+    def count_shifts(self, worked, shift_type):
+        count = 0
+        for shift_id in worked:
+            if self.hospital.shifts[shift_id].shift_type == shift_type:
+                count += 1
+        return count
 
-        if doctor_id not in self.hospital.doctors:
-            raise ValueError("Lékař v nemocnici neexistuje.")
+    def count_repeating_days(self, worked, shift):
+        worked_days = set()
+        for shift_id in worked:
+            worked_days.add(shift_id // 2)
 
-        team = schedule[shift_id]
-        team_ids = []
-
-        for doctor in team:
-            team_ids.append(doctor.id)
-
-        if doctor_id not in team_ids:
-            raise ValueError("Vybraný lékař na této směně neslouží.")
-
-        position = team_ids.index(doctor_id)
-        new_schedule = list(schedule)
-        new_team = list(team)
-        new_schedule[shift_id] = new_team
-
-        replacements = []
-
-        for candidate in self.hospital.doctors.values():
-            if candidate.id in team_ids:
-                continue
-
-            new_team[position] = candidate
-
-            if self.is_valid(new_schedule):
-                replacements.append(candidate)
-
-        return replacements
+        today = shift.id // 2
+        days = 1
+        while today - days in worked_days:
+            days += 1
+        return days

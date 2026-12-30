@@ -15,7 +15,7 @@
     {"id": 4, "name": "David", "max_shifts": 8},
     {"id": 5, "name": "Eva"},
     {"id": 6, "name": "Filip"},
-    {"id": 7, "name": "Gabriela", "max_consecutive_days": 3},
+    {"id": 7, "name": "Gabriela", "max_repeating_days": 3},
     {"id": 8, "name": "Hana", "min_day_shifts_per_week": 1},
     {"id": 9, "name": "Ivan", "preferred_shift": "night"},
     {"id": 10, "name": "Jana", "preferred_shift": "day"}
