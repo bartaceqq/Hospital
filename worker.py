@@ -1,5 +1,5 @@
 import multiprocessing
-from time import perf_counter
+from time import monotonic
 
 from scheduler import Scheduler
 
@@ -44,7 +44,7 @@ class Control:
     def time_is_up(self):
         if self.deadline is None:
             return False
-        return perf_counter() >= self.deadline
+        return monotonic() >= self.deadline
 
     def should_stop(self):
         return self.stopped.is_set() or self.time_is_up()
@@ -81,7 +81,7 @@ class Worker:
 
     def receive_jobs(self):
         self.scheduler = Scheduler(self.hospital, self.checkpoint)
-        self.last_report = perf_counter()
+        self.last_report = monotonic()
         try:
             while True:
                 self.send_message("čeká")
@@ -116,8 +116,8 @@ class Worker:
         self.connection.send(message)
 
     def checkpoint(self):
-        elapsed = perf_counter() - self.last_report
+        elapsed = monotonic() - self.last_report
         if elapsed >= 0.2 or not self.control.running.is_set():
             self.send_message("pracuje")
-            self.last_report = perf_counter()
+            self.last_report = monotonic()
         self.control.wait_if_paused()

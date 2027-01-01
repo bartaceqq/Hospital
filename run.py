@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 from threading import Lock, Thread, current_thread
-from time import perf_counter, sleep
+from time import monotonic, sleep
 
 from rules import check_run
 from scheduler import Scheduler
@@ -69,7 +69,7 @@ class Run:
         self.reset_stats()
         self.started_mode = self.settings["mode"]
         self.save_limit = self.settings["save"]
-        self.start_time = perf_counter()
+        self.start_time = monotonic()
         self.control = Control(self.mode, self.amount, self.start_time)
         self.thread = Thread(target=self.manage, name="Rozdělení práce")
         self.thread.start()
@@ -137,7 +137,7 @@ class Run:
             prefix_length = min(4, self.hospital.days)
         jobs = planner.search(prefix_length)
 
-        last_log = perf_counter()
+        last_log = monotonic()
         while self.connections:
             received = False
             for connection in list(self.connections):
@@ -147,9 +147,9 @@ class Run:
             if not received:
                 sleep(0.01)
 
-            if perf_counter() - last_log >= 5:
+            if monotonic() - last_log >= 5:
                 write_log(self.folder, f"Statistika {self.worker_stats}")
-                last_log = perf_counter()
+                last_log = monotonic()
 
     def read_message(self, connection, jobs, file):
         pid = self.connections[connection]
@@ -204,7 +204,7 @@ class Run:
             else:
                 self.stop_reason = "Kompletně prohledáno"
 
-        self.end_time = perf_counter()
+        self.end_time = monotonic()
         write_log(self.folder, f"{self.stop_reason}, nalezeno {self.found}, uloženo {self.saved}")
 
     def prepare_folder(self):
@@ -258,7 +258,7 @@ class Run:
                 state = "Pauza"
 
         if self.end_time is None:
-            elapsed = perf_counter() - self.start_time
+            elapsed = monotonic() - self.start_time
         else:
             elapsed = self.end_time - self.start_time
 
