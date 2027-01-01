@@ -141,7 +141,7 @@ class Hospital:
 
             qualifications = rule.get("qualifications", {})
             if not isinstance(qualifications, dict):
-                raise ValueError("Požadavky na kvalifikace musí být slovník.")
+                raise ValueError("Požadavky na kvalifikace musí být dictionary.")
             for name in qualifications:
                 check_text(name, "Kvalifikace")
                 check_number(qualifications[name], name)
